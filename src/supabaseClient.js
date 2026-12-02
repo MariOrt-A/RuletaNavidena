@@ -1,6 +1,27 @@
-import { createClient } from '@supabase/supabase-js';
+export const supabase = {
+  rpc: async (fnName, params = {}) => {
+    try {
+      const response = await fetch(`/api/rpc/${fnName}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
 
-const SUPABASE_URL = 'https://wktbivtzoujhhqocpulz.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_4dgD6ZVXEHO3E6QWTNxx9g_eXWUddZq';
+      const payload = await response.json();
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+      if (!response.ok) {
+        return {
+          data: null,
+          error: { message: payload.detail || 'Error en el servidor local.' },
+        };
+      }
+
+      return { data: payload, error: null };
+    } catch {
+      return {
+        data: null,
+        error: { message: 'Sin conexión con el servidor local de la tómbola.' },
+      };
+    }
+  },
+};

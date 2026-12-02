@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import FingerprintJS from '@fingerprintjs/fingerprintjs';
-import { ShieldAlert, Loader2, Hash, Ticket } from 'lucide-react';
+import { ShieldAlert, Loader2, Hash, Ticket, CheckCircle2 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 
 const COLORES = [
@@ -21,9 +21,9 @@ const ACCESORIOS = [
 ];
 
 const EXPRESIONES = [
-  { id: 'feliz', nombre: 'FELIZ' },
-  { id: 'cool', nombre: 'ROBOTO' },
-  { id: 'tierno', nombre: 'JUZGON' }
+  { id: 'feliz', nombre: 'Serio' },
+  { id: 'cool', nombre: 'Cool' },
+  { id: 'tierno', nombre: 'Buñuelo' }
 ];
 
 export function MonoPixelArt({ color = '#e11d48', accesorio = 'santa', expresion = 'feliz', tamano = 130 }) {
@@ -124,9 +124,13 @@ export function MonoPixelArt({ color = '#e11d48', accesorio = 'santa', expresion
   );
 }
 
+const normalizarTexto = (val) => val.replace(/[\s\-]/g, '').toUpperCase();
+
 export default function RegistroQR() {
   const [numeroEmpleado, setNumeroEmpleado] = useState('');
+  const [confirmarEmpleado, setConfirmarEmpleado] = useState('');
   const [folioBrazalete, setFolioBrazalete] = useState('');
+  const [confirmarFolio, setConfirmarFolio] = useState('');
 
   const [colorSkin, setColorSkin] = useState(COLORES[0].hex);
   const [accesorio, setAccesorio] = useState(ACCESORIOS[0].id);
@@ -152,16 +156,36 @@ export default function RegistroQR() {
     initFp();
   }, []);
 
+  const bloquearPegado = (e) => {
+    e.preventDefault();
+  };
+
+  const empNorm = normalizarTexto(numeroEmpleado);
+  const empConfNorm = normalizarTexto(confirmarEmpleado);
+  const folioNorm = normalizarTexto(folioBrazalete);
+  const folioConfNorm = normalizarTexto(confirmarFolio);
+
+  const empCoincide = empNorm.length > 0 && empNorm === empConfNorm;
+  const folioCoincide = folioNorm.length > 0 && folioNorm === folioConfNorm;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
-    if (!numeroEmpleado.trim()) {
-      setError('Ingresa tu número de empleado.');
+    if (!empNorm || !empConfNorm) {
+      setError('Ingresa y confirma tu número de empleado.');
       return;
     }
-    if (!folioBrazalete.trim()) {
-      setError('Ingresa el folio de tu brazalete.');
+    if (empNorm !== empConfNorm) {
+      setError('Los números de empleado no coinciden. Verifica ambos campos.');
+      return;
+    }
+    if (!folioNorm || !folioConfNorm) {
+      setError('Ingresa y confirma el folio de tu brazalete.');
+      return;
+    }
+    if (folioNorm !== folioConfNorm) {
+      setError('Los folios de brazalete no coinciden. Verifica ambos campos.');
       return;
     }
 
@@ -169,8 +193,10 @@ export default function RegistroQR() {
 
     try {
       const { data, error: rpcError } = await supabase.rpc('registrar_participante_seguro', {
-        p_numero_empleado: numeroEmpleado.trim(),
-        p_folio_brazalete: folioBrazalete.trim(),
+        p_numero_empleado: empNorm,
+        p_confirmar_empleado: empConfNorm,
+        p_folio_brazalete: folioNorm,
+        p_confirmar_folio: folioConfNorm,
         p_device_hash: deviceHash,
         p_skin: { color: colorSkin, accesorio, expresion }
       });
@@ -181,8 +207,8 @@ export default function RegistroQR() {
 
       setDatosConfirmados({
         nombre: data?.nombre || 'Colaborador Verificado',
-        numeroEmpleado: data?.numero_empleado || numeroEmpleado.trim().toUpperCase(),
-        folioBrazalete: data?.folio_brazalete || folioBrazalete.trim().toUpperCase()
+        numeroEmpleado: data?.numero_empleado || empNorm,
+        folioBrazalete: data?.folio_brazalete || folioNorm
       });
     } catch (err) {
       setError(err.message || 'Error al procesar el registro.');
@@ -451,7 +477,11 @@ export default function RegistroQR() {
         </p>
       </header>
 
-      <form onSubmit={handleSubmit} style={{ width: '100%', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <form
+        onSubmit={handleSubmit}
+        autoComplete="off"
+        style={{ width: '100%', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '20px' }}
+      >
         <div className="escena-grid">
           <div className="zona-santa" />
 
@@ -486,6 +516,7 @@ export default function RegistroQR() {
               <MonoPixelArt color={colorSkin} accesorio={accesorio} expresion={expresion} tamano={110} />
             </div>
 
+            {/* Tarjeta de Doble Check: Número de Empleado + Folio de Brazalete */}
             <div
               style={{
                 width: '100%',
@@ -521,6 +552,7 @@ export default function RegistroQR() {
                 </div>
               )}
 
+              {/* Fila 1: Número de Empleado y su Confirmación */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <div>
                   <label
@@ -540,9 +572,15 @@ export default function RegistroQR() {
                   </label>
                   <input
                     type="text"
+                    name="rc_emp_1"
                     required
                     inputMode="numeric"
-                    autoComplete="off"
+                    autoComplete="new-password"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    onPaste={bloquearPegado}
+                    onDrop={bloquearPegado}
                     placeholder="Ej. 10452391"
                     value={numeroEmpleado}
                     onChange={(e) => setNumeroEmpleado(e.target.value)}
@@ -551,6 +589,52 @@ export default function RegistroQR() {
                   />
                 </div>
 
+                <div>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '10px',
+                      fontFamily: 'monospace',
+                      textTransform: 'uppercase',
+                      color: empCoincide ? '#34d399' : '#fde68a',
+                      marginBottom: '4px',
+                      fontWeight: 700,
+                    }}
+                  >
+                    <CheckCircle2 size={12} /> Confirma Emp.
+                  </label>
+                  <input
+                    type="text"
+                    name="rc_emp_2"
+                    required
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    onPaste={bloquearPegado}
+                    onDrop={bloquearPegado}
+                    placeholder="Repite número"
+                    value={confirmarEmpleado}
+                    onChange={(e) => setConfirmarEmpleado(e.target.value)}
+                    className="input-navidad"
+                    style={{
+                      fontFamily: 'monospace',
+                      borderColor:
+                        confirmarEmpleado.length === 0
+                          ? 'rgba(251, 191, 36, 0.4)'
+                          : empCoincide
+                          ? '#10b981'
+                          : '#fb7185',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Fila 2: Folio de Brazalete y su Confirmación */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <div>
                   <label
                     style={{
@@ -569,13 +653,61 @@ export default function RegistroQR() {
                   </label>
                   <input
                     type="text"
+                    name="rc_folio_1"
                     required
-                    autoComplete="off"
+                    autoComplete="new-password"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    onPaste={bloquearPegado}
+                    onDrop={bloquearPegado}
                     placeholder="Ej. 0428"
                     value={folioBrazalete}
                     onChange={(e) => setFolioBrazalete(e.target.value)}
                     className="input-navidad"
                     style={{ fontFamily: 'monospace', borderColor: 'rgba(74, 222, 128, 0.5)' }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '10px',
+                      fontFamily: 'monospace',
+                      textTransform: 'uppercase',
+                      color: folioCoincide ? '#34d399' : '#4ade80',
+                      marginBottom: '4px',
+                      fontWeight: 700,
+                    }}
+                  >
+                    <CheckCircle2 size={12} /> Confirma Folio
+                  </label>
+                  <input
+                    type="text"
+                    name="rc_folio_2"
+                    required
+                    autoComplete="new-password"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    onPaste={bloquearPegado}
+                    onDrop={bloquearPegado}
+                    placeholder="Repite folio"
+                    value={confirmarFolio}
+                    onChange={(e) => setConfirmarFolio(e.target.value)}
+                    className="input-navidad"
+                    style={{
+                      fontFamily: 'monospace',
+                      borderColor:
+                        confirmarFolio.length === 0
+                          ? 'rgba(74, 222, 128, 0.5)'
+                          : folioCoincide
+                          ? '#10b981'
+                          : '#fb7185',
+                    }}
                   />
                 </div>
               </div>
@@ -757,7 +889,7 @@ export default function RegistroQR() {
             {enviando ? (
               <>
                 <Loader2 size={20} className="animate-spin" />
-                <span>Validando en padrón...</span>
+                <span>Validando Totalplayer...</span>
               </>
             ) : (
               '🎮 Meter Totalplayer a la Tómbola'

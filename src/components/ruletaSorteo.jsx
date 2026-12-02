@@ -1,6 +1,18 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Play, Maximize2, Minimize2, Sparkles, Lock, KeyRound, RotateCcw } from 'lucide-react';
+import { Play, Maximize2, Minimize2, Sparkles, Lock, KeyRound, RotateCcw, Expand, LayoutGrid } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+
+function formatearNombreCorto(nombreCompleto) {
+  const limpio = String(nombreCompleto || '').trim().replace(/\s+/g, ' ');
+  if (!limpio) return '';
+  const partes = limpio.split(' ');
+  if (partes.length >= 3) {
+    const primerApellido = partes[0];
+    const nombres = partes.slice(2).join(' ');
+    return `${nombres} ${primerApellido}`;
+  }
+  return limpio;
+}
 
 function MonoPixelArtLocal({ color = '#e11d48', accesorio = 'santa', expresion = 'feliz', tamano = 90 }) {
   return (
@@ -91,6 +103,7 @@ function MonoPixelArtLocal({ color = '#e11d48', accesorio = 'santa', expresion =
 export default function GarraSorteo() {
   const canvasRef = useRef(null);
   const bgImgRef = useRef(null);
+  const cargaInicialHechaRef = useRef(false);
 
   const [pinAdmin, setPinAdmin] = useState(() => sessionStorage.getItem('pin_tombola') || '');
   const [pinInput, setPinInput] = useState('');
@@ -110,6 +123,7 @@ export default function GarraSorteo() {
   const [error, setError] = useState('');
   const [totalEnUrna, setTotalEnUrna] = useState(null);
   const [esFullscreen, setEsFullscreen] = useState(false);
+  const [soloCabina, setSoloCabina] = useState(false);
 
   const CANVAS_W = 1280;
   const CANVAS_H = 720;
@@ -138,17 +152,20 @@ export default function GarraSorteo() {
     };
 
     const onFsChange = () => setEsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
+    const onKeyDown = (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key === 'c' || e.key === 'C') {
+        setSoloCabina((prev) => !prev);
+      }
+    };
 
-  useEffect(() => {
-    if (!descartadoReciente) return;
-    const timer = setTimeout(() => {
-      setDescartadoReciente(null);
-    }, 4000);
-    return () => clearTimeout(timer);
-  }, [descartadoReciente]);
+    document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -161,12 +178,14 @@ export default function GarraSorteo() {
   const procesarPeluchesReales = (avatares = []) => {
     if (!avatares.length) {
       peluchesRef.current = [];
+      cargaInicialHechaRef.current = true;
       return;
     }
 
     const existentesMap = new Map(peluchesRef.current.map((p) => [p.id, p]));
     const muestra = avatares.slice(0, 140);
     const columnas = 22;
+    const esPrimeraCarga = !cargaInicialHechaRef.current;
 
     peluchesRef.current = muestra.map((part, i) => {
       const previo = existentesMap.get(part.id);
@@ -183,18 +202,61 @@ export default function GarraSorteo() {
 
       const col = i % columnas;
       const fila = Math.floor(i / columnas);
+      const destinoY = 488 - fila * 13 + Math.cos(i * 1.8) * 3;
+      const posX = esPrimeraCarga
+        ? 325 + col * 29 + Math.sin(i * 2.3) * 6
+        : 340 + Math.random() * 600;
 
       return {
         id: part.id,
         skin,
-        x: 325 + col * 29 + Math.sin(i * 2.3) * 6,
-        baseY: 488 - fila * 13 + Math.cos(i * 1.8) * 3,
-        y: 488 - fila * 13,
+        x: posX,
+        baseY: destinoY,
+        y: esPrimeraCarga ? destinoY : 65 - Math.random() * 60,
+        vy: esPrimeraCarga ? 0 : 2 + Math.random() * 3,
+        cayendo: !esPrimeraCarga,
         vx: (0.35 + ((i * 7) % 10) * 0.06) * (i % 2 === 0 ? 1 : -1),
         fase: i * 0.85,
         rotacion: 0
       };
     });
+
+    cargaInicialHechaRef.current = true;
+  };
+
+  const agregarMonoCayendoEnVivo = (part) => {
+    if (!part || !part.id) return;
+    if (peluchesRef.current.some((p) => p.id === part.id)) return;
+
+    let skin = { color: '#e11d48', accesorio: 'santa', expresion: 'feliz' };
+    if (part.skin && typeof part.skin === 'string') {
+      try {
+        skin = JSON.parse(part.skin);
+      } catch {}
+    } else if (part.skin && typeof part.skin === 'object') {
+      skin = part.skin;
+    }
+
+    const idx = peluchesRef.current.length;
+    const fila = Math.floor(idx / 22);
+    const destinoY = Math.max(415, 488 - fila * 13 + Math.cos(idx * 1.8) * 3);
+
+    peluchesRef.current.push({
+      id: part.id,
+      skin,
+      x: 340 + Math.random() * 600,
+      baseY: destinoY,
+      y: 65,
+      vy: 2.5 + Math.random() * 2,
+      cayendo: true,
+      vx: (0.4 + Math.random() * 0.45) * (Math.random() > 0.5 ? 1 : -1),
+      fase: idx * 0.85,
+      rotacion: 0
+    });
+
+    if (peluchesRef.current.length > 140) {
+      peluchesRef.current.shift();
+    }
   };
 
   const cargarParticipantesActivos = async () => {
@@ -314,12 +376,32 @@ export default function GarraSorteo() {
   useEffect(() => {
     if (!pinDesbloqueado) return;
     cargarParticipantesActivos();
-    const interval = setInterval(() => {
+
+    const evtSource = new EventSource('/api/eventos');
+    evtSource.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (payload.tipo === 'nuevo_participante') {
+          if (typeof payload.total === 'number') {
+            setTotalEnUrna(payload.total);
+          }
+          agregarMonoCayendoEnVivo(payload.participante);
+        }
+      } catch (err) {
+        console.error('Error procesando evento SSE:', err);
+      }
+    };
+
+    const backupInterval = setInterval(() => {
       if (!jugando) {
         cargarParticipantesActivos();
       }
-    }, 50000);
-    return () => clearInterval(interval);
+    }, 30000);
+
+    return () => {
+      evtSource.close();
+      clearInterval(backupInterval);
+    };
   }, [jugando, pinDesbloqueado]);
 
   useEffect(() => {
@@ -344,6 +426,25 @@ export default function GarraSorteo() {
       const LIMITE_DER = 962;
 
       peluchesRef.current.forEach((mono) => {
+        if (mono.cayendo) {
+          mono.vy = (mono.vy || 0) + 0.58;
+          mono.y += mono.vy;
+          mono.rotacion += 0.08 * (mono.vx >= 0 ? 1 : -1);
+
+          if (mono.y >= mono.baseY) {
+            mono.y = mono.baseY;
+            if (mono.vy > 4.5) {
+              mono.vy = -mono.vy * 0.35;
+            } else {
+              mono.vy = 0;
+              mono.cayendo = false;
+              mono.rotacion = 0;
+            }
+          }
+          dibujarMonoCanvas(ctx, mono, mono.x, mono.y, 2.4, mono.rotacion);
+          return;
+        }
+
         mono.x += mono.vx;
 
         if (mono.x <= LIMITE_IZQ) {
@@ -646,7 +747,7 @@ export default function GarraSorteo() {
       const monoSeleccionado = {
         id: datosSeleccionado.id,
         folio: datosSeleccionado.folio_brazalete,
-        nombre: datosSeleccionado.nombre,
+        nombre: formatearNombreCorto(datosSeleccionado.nombre),
         numero: datosSeleccionado.numero_empleado,
         skin: skinSeleccionado
       };
@@ -662,7 +763,7 @@ export default function GarraSorteo() {
       const startTime = performance.now();
 
       const moverX = (now) => {
-        const p = Math.min((now - startTime) / 1450, 1);
+        const p = Math.min((now - startTime) / 750, 1);
         const e = easeInOutCubic(p);
         const prevX = g.x;
         g.x = startX + (targetX - startX) * e;
@@ -673,7 +774,7 @@ export default function GarraSorteo() {
         } else {
           g.vx = 0;
           if (objetivo) objetivo.vx = 0;
-          setTimeout(bajarGarra, 180);
+          setTimeout(bajarGarra, 90);
         }
       };
 
@@ -682,7 +783,7 @@ export default function GarraSorteo() {
         const startY = g.y;
         const bTime = performance.now();
         const animBajar = (now) => {
-          const p = Math.min((now - bTime) / 1050, 1);
+          const p = Math.min((now - bTime) / 550, 1);
           const e = easeOutQuad(p);
           g.y = startY + (targetY - startY) * e;
           if (p < 1) {
@@ -701,8 +802,8 @@ export default function GarraSorteo() {
               setTimeout(() => {
                 g.y -= 6;
                 subirGarra();
-              }, 120);
-            }, 320);
+              }, 70);
+            }, 160);
           }
         };
         requestAnimationFrame(animBajar);
@@ -712,7 +813,7 @@ export default function GarraSorteo() {
         const curY = g.y;
         const sTime = performance.now();
         const animSubir = (now) => {
-          const p = Math.min((now - sTime) / 1100, 1);
+          const p = Math.min((now - sTime) / 580, 1);
           const e = easeInOutCubic(p);
           g.y = curY - (curY - 70) * e;
           if (p < 1) requestAnimationFrame(animSubir);
@@ -725,7 +826,7 @@ export default function GarraSorteo() {
         const curX = g.x;
         const dTime = performance.now();
         const animBota = (now) => {
-          const p = Math.min((now - dTime) / 1350, 1);
+          const p = Math.min((now - dTime) / 720, 1);
           const e = easeInOutCubic(p);
           const prevX = g.x;
           g.x = curX + (BOCA_BOTA_X - curX) * e;
@@ -735,7 +836,7 @@ export default function GarraSorteo() {
             requestAnimationFrame(animBota);
           } else {
             g.vx = 0;
-            setTimeout(soltarEnBota, 220);
+            setTimeout(soltarEnBota, 110);
           }
         };
         requestAnimationFrame(animBota);
@@ -758,7 +859,7 @@ export default function GarraSorteo() {
         const dropTime = performance.now();
 
         const animCaer = (now) => {
-          const p = Math.min((now - dropTime) / 650, 1);
+          const p = Math.min((now - dropTime) / 420, 1);
           const easeIn = p * p;
           g.monoCayendo.y = dropStartY + (dropTargetY - dropStartY) * easeIn;
           g.monoCayendo.rot = p * 0.65;
@@ -975,8 +1076,8 @@ export default function GarraSorteo() {
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '14px 20px 26px 20px',
+        justifyContent: soloCabina ? 'center' : 'space-between',
+        padding: soloCabina ? '12px' : '14px 20px 26px 20px',
         boxSizing: 'border-box',
         position: 'relative',
         overflowX: 'hidden',
@@ -997,11 +1098,16 @@ export default function GarraSorteo() {
             100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
           }
 
-          .btn-pantalla-completa {
+          .barra-botones-sup {
             position: fixed;
             top: 16px;
             right: 16px;
             z-index: 40;
+            display: flex;
+            gap: 8px;
+          }
+
+          .btn-pantalla-completa {
             background-color: rgba(15, 23, 42, 0.85);
             backdrop-filter: blur(8px);
             WebkitBackdropFilter: blur(8px);
@@ -1026,78 +1132,112 @@ export default function GarraSorteo() {
         `}
       </style>
 
-      <button
-        type="button"
-        onClick={toggleFullscreen}
-        className="btn-pantalla-completa"
-        title="Alternar Pantalla Completa"
-      >
-        {esFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-        <span>{esFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
-      </button>
+      <div className="barra-botones-sup">
+        <button
+          type="button"
+          onClick={() => setSoloCabina((prev) => !prev)}
+          className="btn-pantalla-completa"
+          title="Alternar vista de proyección limpia o vista general (Atajo: tecla C)"
+        >
+          {soloCabina ? <LayoutGrid size={16} /> : <Expand size={16} />}
+          <span>{soloCabina ? 'Vista General' : 'Expandir Cabina'}</span>
+        </button>
 
-      {/* Encabezado */}
-      <header style={{ textAlign: 'center', zIndex: 10, width: '100%', maxWidth: '1280px' }}>
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          className="btn-pantalla-completa"
+          title="Alternar Pantalla Completa"
+        >
+          {esFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          <span>{esFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
+        </button>
+      </div>
+
+      {!soloCabina && (
+        <header style={{ textAlign: 'center', zIndex: 10, width: '100%', maxWidth: '1280px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '10px',
+              backgroundColor: 'rgba(15, 23, 42, 0.85)',
+              border: '2px solid rgba(251, 191, 36, 0.6)',
+              padding: '5px 18px',
+              borderRadius: '999px',
+              marginBottom: '6px',
+              boxShadow: '0 4px 15px rgba(0,0,0,0.6)'
+            }}
+          >
+            <Sparkles size={15} color="#fbbf24" />
+            <span
+              style={{
+                fontFamily: 'monospace',
+                fontSize: '13px',
+                fontWeight: 800,
+                letterSpacing: '2px',
+                color: '#fde68a',
+                textTransform: 'uppercase'
+              }}
+            >
+              ¡Mucha Suerte a Todos!
+            </span>
+            <Sparkles size={15} color="#fbbf24" />
+          </div>
+
+          <h1
+            style={{
+              fontFamily: "'Mountains of Christmas', cursive, serif",
+              fontSize: 'clamp(34px, 4.2vw, 56px)',
+              fontWeight: 700,
+              color: '#fbbf24',
+              textShadow: '0 4px 14px rgba(220, 38, 38, 0.95), 0 3px 6px #000',
+              margin: 0,
+              lineHeight: 1.05
+            }}
+          >
+            Tómbola Navideña Red Central
+          </h1>
+
+          {totalEnUrna !== null && (
+            <p
+              style={{
+                color: '#fef3c7',
+                fontSize: '15px',
+                fontFamily: 'monospace',
+                fontWeight: 700,
+                margin: '6px 0 0 0',
+                textShadow: '0 2px 4px #000'
+              }}
+            >
+              🎄 {totalEnUrna} Totalplayers participando en la caja 🎄
+            </p>
+          )}
+        </header>
+      )}
+
+      {soloCabina && totalEnUrna !== null && (
         <div
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '10px',
+            position: 'fixed',
+            top: '16px',
+            left: '20px',
+            zIndex: 40,
             backgroundColor: 'rgba(15, 23, 42, 0.85)',
-            border: '2px solid rgba(251, 191, 36, 0.6)',
-            padding: '5px 18px',
-            borderRadius: '999px',
-            marginBottom: '6px',
-            boxShadow: '0 4px 15px rgba(0,0,0,0.6)'
+            backdropFilter: 'blur(8px)',
+            border: '2px solid rgba(251, 191, 36, 0.55)',
+            borderRadius: '14px',
+            padding: '8px 16px',
+            fontFamily: 'monospace',
+            fontSize: '14px',
+            fontWeight: 800,
+            color: '#fef3c7'
           }}
         >
-          <Sparkles size={15} color="#fbbf24" />
-          <span
-            style={{
-              fontFamily: 'monospace',
-              fontSize: '13px',
-              fontWeight: 800,
-              letterSpacing: '2px',
-              color: '#fde68a',
-              textTransform: 'uppercase'
-            }}
-          >
-            ¡Mucha Suerte a Todos!
-          </span>
-          <Sparkles size={15} color="#fbbf24" />
+          🎄 {totalEnUrna} Totalplayers en la caja
         </div>
+      )}
 
-        <h1
-          style={{
-            fontFamily: "'Mountains of Christmas', cursive, serif",
-            fontSize: 'clamp(34px, 4.2vw, 56px)',
-            fontWeight: 700,
-            color: '#fbbf24',
-            textShadow: '0 4px 14px rgba(220, 38, 38, 0.95), 0 3px 6px #000',
-            margin: 0,
-            lineHeight: 1.05
-          }}
-        >
-          Tómbola Navideña Red Central
-        </h1>
-
-        {totalEnUrna !== null && (
-          <p
-            style={{
-              color: '#fef3c7',
-              fontSize: '15px',
-              fontFamily: 'monospace',
-              fontWeight: 700,
-              margin: '6px 0 0 0',
-              textShadow: '0 2px 4px #000'
-            }}
-          >
-            🎄 {totalEnUrna} Totalplayers participando en la caja 🎄
-          </p>
-        )}
-      </header>
-
-      {/* Zona Central: Cabina a la izquierda + Lista de Ganadores a la derecha con altura igualada */}
       <div
         style={{
           position: 'relative',
@@ -1107,8 +1247,8 @@ export default function GarraSorteo() {
           justifyContent: 'center',
           gap: '20px',
           width: '100%',
-          maxWidth: '1540px',
-          margin: '10px 0',
+          maxWidth: soloCabina ? '100vw' : '1540px',
+          margin: soloCabina ? '0' : '10px 0',
           zIndex: 10
         }}
       >
@@ -1118,7 +1258,9 @@ export default function GarraSorteo() {
             width={CANVAS_W}
             height={CANVAS_H}
             style={{
-              width: 'min(66vw, calc(65dvh * 1.777))',
+              width: soloCabina
+                ? 'min(92vw, calc(88dvh * 1.777))'
+                : 'min(66vw, calc(65dvh * 1.777))',
               minWidth: '320px',
               height: 'auto',
               aspectRatio: '16 / 9',
@@ -1126,16 +1268,16 @@ export default function GarraSorteo() {
               border: '4px solid #fbbf24',
               animation: 'brilloDorado 4s infinite ease-in-out',
               imageRendering: 'pixelated',
-              display: 'block'
+              display: 'block',
+              transition: 'width 0.3s ease'
             }}
           />
 
-          {/* Tarjeta centrada en la cabina para carbón (descartado) */}
-          {descartadoReciente && !jugando && (
+          {descartadoReciente && !jugando && !soloCabina && (
             <div
               style={{
                 position: 'absolute',
-                top: '50%',
+                top: '40%',
                 left: '50%',
                 transform: 'translate(-50%, -50%)',
                 width: '86%',
@@ -1144,13 +1286,13 @@ export default function GarraSorteo() {
                 backdropFilter: 'blur(12px)',
                 WebkitBackdropFilter: 'blur(12px)',
                 border: '3px solid #64748b',
-                borderRadius: '24px',
-                padding: '18px 24px',
+                borderRadius: '26px',
+                padding: '20px 26px',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '18px',
-                boxShadow: '0 20px 50px rgba(0, 0, 0, 0.95)',
-                animation: 'entradaCentrada 0.35s ease-out forwards',
+                gap: '20px',
+                boxShadow: '0 22px 55px rgba(0, 0, 0, 0.95), 0 0 32px rgba(100, 116, 139, 0.4)',
+                animation: 'entradaCentrada 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards',
                 zIndex: 30
               }}
             >
@@ -1175,7 +1317,7 @@ export default function GarraSorteo() {
                     display: 'block'
                   }}
                 >
-                  🪨 ¡Carbón en la Bota! (Intento {descartadoReciente.intento} de {descartadoReciente.objetivo})
+                  Sorry 😢! (Intento {descartadoReciente.intento} de {descartadoReciente.objetivo})
                 </span>
                 <div
                   style={{
@@ -1183,27 +1325,27 @@ export default function GarraSorteo() {
                     fontWeight: 900,
                     color: '#e2e8f0',
                     marginTop: '3px',
-                    wordBreak: 'break-word'
+                    wordBreak: 'break-word',
+                    textTransform: 'uppercase'
                   }}
                 >
                   {descartadoReciente.nombre}
                 </div>
                 <span style={{ fontSize: '12px', color: '#94a3b8', fontFamily: 'monospace' }}>
-                  Descartado de la urna • Presiona de nuevo
+                  Descartado de la Tombola
                 </span>
               </div>
             </div>
           )}
 
-          {/* Tarjeta del GANADOR centrada en la cabina (fija hasta volver a presionar USAR TOMBOLA) */}
-          {ganador && !jugando && (
+          {ganador && !jugando && !soloCabina && (
             <div
               style={{
                 position: 'absolute',
                 top: '40%',
                 left: '50%',
                 transform: 'translate(-50%, -50%)',
-                width: '88%',
+                width: '86%',
                 maxWidth: '560px',
                 backgroundColor: 'rgba(15, 23, 42, 0.92)',
                 backdropFilter: 'blur(12px)',
@@ -1239,7 +1381,7 @@ export default function GarraSorteo() {
                     lineHeight: 1.1
                   }}
                 >
-                  ¡Ganador en la Bota! 🧦🎁
+                  🧦🎁 ¡¡¡¡ Ganador !!!! 🧦🎁
                 </span>
                 <div
                   style={{
@@ -1291,125 +1433,126 @@ export default function GarraSorteo() {
           )}
         </div>
 
-        {/* Panel derecho de Ganadores igualado a la altura de la cabina */}
-        <aside
-          style={{
-            width: '320px',
-            maxWidth: '92vw',
-            maxHeight: 'calc(65dvh)',
-            backgroundColor: 'rgba(15, 23, 42, 0.88)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-            border: '3px solid rgba(251, 191, 36, 0.65)',
-            borderRadius: '26px',
-            padding: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 18px 45px rgba(0, 0, 0, 0.85)'
-          }}
-        >
-          <div
+        {!soloCabina && (
+          <aside
             style={{
-              textAlign: 'center',
-              borderBottom: '1px solid rgba(251, 191, 36, 0.3)',
-              paddingBottom: '10px',
-              marginBottom: '12px'
-            }}
-          >
-            <h2
-              style={{
-                fontFamily: "'Mountains of Christmas', cursive, serif",
-                fontSize: '28px',
-                fontWeight: 700,
-                color: '#fbbf24',
-                margin: 0,
-                lineHeight: 1.1,
-                textShadow: '0 2px 6px rgba(0,0,0,0.8)'
-              }}
-            >
-              🏆 Ganadores ({historialGanadores.length})
-            </h2>
-          </div>
-
-          <div
-            style={{
-              flex: 1,
-              overflowY: 'auto',
+              width: '320px',
+              maxWidth: '92vw',
+              maxHeight: 'calc(65dvh)',
+              backgroundColor: 'rgba(15, 23, 42, 0.88)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              border: '3px solid rgba(251, 191, 36, 0.65)',
+              borderRadius: '26px',
+              padding: '16px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '10px',
-              paddingRight: '4px'
+              boxShadow: '0 18px 45px rgba(0, 0, 0, 0.85)'
             }}
           >
-            {historialGanadores.length === 0 ? (
-              <p
+            <div
+              style={{
+                textAlign: 'center',
+                borderBottom: '1px solid rgba(251, 191, 36, 0.3)',
+                paddingBottom: '10px',
+                marginBottom: '12px'
+              }}
+            >
+              <h2
                 style={{
-                  color: '#94a3b8',
-                  fontFamily: 'monospace',
-                  fontSize: '12px',
-                  textAlign: 'center',
-                  margin: 'auto 0',
-                  padding: '20px 10px'
+                  fontFamily: "'Mountains of Christmas', cursive, serif",
+                  fontSize: '28px',
+                  fontWeight: 700,
+                  color: '#fbbf24',
+                  margin: 0,
+                  lineHeight: 1.1,
+                  textShadow: '0 2px 6px rgba(0,0,0,0.8)'
                 }}
               >
-                Aún no hay ganadores. ¡Presiona para iniciar el sorteo!
-              </p>
-            ) : (
-              historialGanadores.map((item, idx) => (
-                <div
-                  key={item.id}
+                🏆 Ganadores ({historialGanadores.length})
+              </h2>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+                paddingRight: '4px'
+              }}
+            >
+              {historialGanadores.length === 0 ? (
+                <p
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    backgroundColor: idx === 0 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(2, 6, 23, 0.78)',
-                    border: idx === 0 ? '1.5px solid #10b981' : '1px solid rgba(251, 191, 36, 0.25)',
-                    borderRadius: '16px',
-                    padding: '10px 12px'
+                    color: '#94a3b8',
+                    fontFamily: 'monospace',
+                    fontSize: '12px',
+                    textAlign: 'center',
+                    margin: 'auto 0',
+                    padding: '20px 10px'
                   }}
                 >
-                  <div style={{ flexShrink: 0 }}>
-                    <MonoPixelArtLocal
-                      color={item.skin?.color}
-                      accesorio={item.skin?.accesorio}
-                      expresion={item.skin?.expresion}
-                      tamano={44}
-                    />
-                  </div>
-                  <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
-                    <div
-                      style={{
-                        fontFamily: 'monospace',
-                        fontSize: '11px',
-                        color: idx === 0 ? '#34d399' : '#fbbf24',
-                        fontWeight: 800
-                      }}
-                    >
-                      #{item.turno} • {item.folio ? `Folio ${item.folio}` : `Emp ${item.numero}`}
+                  Aún no hay ganadores. ¡Presiona para iniciar el sorteo!
+                </p>
+              ) : (
+                historialGanadores.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      backgroundColor: idx === 0 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(2, 6, 23, 0.78)',
+                      border: idx === 0 ? '1.5px solid #10b981' : '1px solid rgba(251, 191, 36, 0.25)',
+                      borderRadius: '16px',
+                      padding: '10px 12px'
+                    }}
+                  >
+                    <div style={{ flexShrink: 0 }}>
+                      <MonoPixelArtLocal
+                        color={item.skin?.color}
+                        accesorio={item.skin?.accesorio}
+                        expresion={item.skin?.expresion}
+                        tamano={44}
+                      />
                     </div>
-                    <div
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 800,
-                        color: '#ffffff',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        textTransform: 'uppercase'
-                      }}
-                      title={item.nombre}
-                    >
-                      {item.nombre}
+                    <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+                      <div
+                        style={{
+                          fontFamily: 'monospace',
+                          fontSize: '11px',
+                          color: idx === 0 ? '#34d399' : '#fbbf24',
+                          fontWeight: 800
+                        }}
+                      >
+                        #{item.turno} • {item.folio ? `Folio ${item.folio}` : `Emp ${item.numero}`}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '13px',
+                          fontWeight: 800,
+                          color: '#ffffff',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          textTransform: 'uppercase'
+                        }}
+                        title={item.nombre}
+                      >
+                        {item.nombre}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
-            )}
-          </div>
-        </aside>
+                ))
+              )}
+            </div>
+          </aside>
+        )}
       </div>
 
-      {error && (
+      {!soloCabina && error && (
         <div
           style={{
             marginBottom: '10px',
@@ -1427,133 +1570,130 @@ export default function GarraSorteo() {
         </div>
       )}
 
-      {/* Barra de controles inferior unificada: [Ganador en tiro #] + [USAR TOMBOLA] + [SIGUIENTE SORTEO] */}
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '940px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '14px',
-          zIndex: 20
-        }}
-      >
-        {/* Selector de tiro ganador (X) */}
+      {!soloCabina && (
         <div
-          title="Número de tiro en el que sale el ganador"
           style={{
-            height: '58px',
-            padding: '0 16px',
-            backgroundColor: 'rgba(15, 23, 42, 0.92)',
-            border: '2px solid rgba(251, 191, 36, 0.5)',
-            borderRadius: '18px',
-            color: '#fde68a',
-            fontFamily: 'monospace',
-            fontSize: '13px',
-            fontWeight: 700,
+            width: '100%',
+            maxWidth: '940px',
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
-            gap: '10px',
-            boxSizing: 'border-box'
+            justifyContent: 'center',
+            gap: '14px',
+            zIndex: 20
           }}
         >
-          <span>Ganador en tiro #</span>
-          <input
-            type="number"
-            min="1"
-            max="50"
-            disabled={jugando}
-            value={tiroGanadorObjetivo}
-            onChange={(e) => handleCambiarTiroObjetivo(e.target.value)}
+          <div
+            title="Número de tiro en el que sale el ganador"
             style={{
-              width: '48px',
-              backgroundColor: '#020617',
-              border: '1.5px solid #fbbf24',
-              borderRadius: '8px',
-              color: '#fbbf24',
-              fontWeight: 900,
-              fontSize: '14px',
-              textAlign: 'center',
-              padding: '4px',
+              height: '58px',
+              padding: '0 16px',
+              backgroundColor: 'rgba(15, 23, 42, 0.92)',
+              border: '2px solid rgba(251, 191, 36, 0.5)',
+              borderRadius: '18px',
+              color: '#fde68a',
               fontFamily: 'monospace',
-              outline: 'none'
+              fontSize: '13px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              boxSizing: 'border-box'
             }}
-          />
-          {tiroGanadorObjetivo > 1 && (
-            <span style={{ color: '#38bdf8', fontSize: '12px' }}>
-              ({intentoActualRonda}/{tiroGanadorObjetivo})
-            </span>
-          )}
+          >
+            <span>Ganador en tiro #</span>
+            <input
+              type="number"
+              min="1"
+              max="50"
+              disabled={jugando}
+              value={tiroGanadorObjetivo}
+              onChange={(e) => handleCambiarTiroObjetivo(e.target.value)}
+              style={{
+                width: '48px',
+                backgroundColor: '#020617',
+                border: '1.5px solid #fbbf24',
+                borderRadius: '8px',
+                color: '#fbbf24',
+                fontWeight: 900,
+                fontSize: '14px',
+                textAlign: 'center',
+                padding: '4px',
+                fontFamily: 'monospace',
+                outline: 'none'
+              }}
+            />
+            {tiroGanadorObjetivo > 1 && (
+              <span style={{ color: '#38bdf8', fontSize: '12px' }}>
+                ({intentoActualRonda}/{tiroGanadorObjetivo})
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={jugarGarra}
+            disabled={jugando}
+            style={{
+              flex: '1 1 280px',
+              maxWidth: '380px',
+              height: '58px',
+              padding: '0 26px',
+              background: 'linear-gradient(90deg, #dc2626 0%, #e11d48 50%, #d97706 100%)',
+              border: '2px solid #fbbf24',
+              borderRadius: '20px',
+              color: '#ffffff',
+              fontFamily: 'monospace',
+              fontWeight: 900,
+              fontSize: '18px',
+              textTransform: 'uppercase',
+              letterSpacing: '1.5px',
+              boxShadow: '0 10px 30px rgba(220, 38, 38, 0.6)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '12px',
+              cursor: jugando ? 'not-allowed' : 'pointer',
+              opacity: jugando ? 0.65 : 1,
+              transition: 'transform 0.15s'
+            }}
+          >
+            <Play size={22} className={jugando ? 'animate-spin' : 'fill-white'} />
+            <span>{jugando ? 'Atrapando Totalplayer...' : 'USAR TOMBOLA'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSiguienteSorteo}
+            disabled={jugando}
+            style={{
+              height: '58px',
+              padding: '0 22px',
+              backgroundColor: 'rgba(15, 23, 42, 0.92)',
+              border: '2px solid rgba(148, 163, 184, 0.45)',
+              borderRadius: '20px',
+              color: '#e2e8f0',
+              fontFamily: 'monospace',
+              fontWeight: 800,
+              fontSize: '14px',
+              textTransform: 'uppercase',
+              letterSpacing: '1px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              cursor: jugando ? 'not-allowed' : 'pointer',
+              opacity: jugando ? 0.5 : 1,
+              transition: 'all 0.15s'
+            }}
+            title="Limpia la lista visual de ganadores y reinicia el conteo de intentos para un nuevo premio"
+          >
+            <RotateCcw size={17} />
+            <span>Siguiente Sorteo</span>
+          </button>
         </div>
+      )}
 
-        {/* Botón principal USAR TOMBOLA */}
-        <button
-          type="button"
-          onClick={jugarGarra}
-          disabled={jugando}
-          style={{
-            flex: '1 1 280px',
-            maxWidth: '380px',
-            height: '58px',
-            padding: '0 26px',
-            background: 'linear-gradient(90deg, #dc2626 0%, #e11d48 50%, #d97706 100%)',
-            border: '2px solid #fbbf24',
-            borderRadius: '20px',
-            color: '#ffffff',
-            fontFamily: 'monospace',
-            fontWeight: 900,
-            fontSize: '18px',
-            textTransform: 'uppercase',
-            letterSpacing: '1.5px',
-            boxShadow: '0 10px 30px rgba(220, 38, 38, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '12px',
-            cursor: jugando ? 'not-allowed' : 'pointer',
-            opacity: jugando ? 0.65 : 1,
-            transition: 'transform 0.15s'
-          }}
-        >
-          <Play size={22} className={jugando ? 'animate-spin' : 'fill-white'} />
-          <span>{jugando ? 'Atrapando Totalplayer...' : 'USAR TOMBOLA'}</span>
-        </button>
-
-        {/* Botón SIGUIENTE SORTEO */}
-        <button
-          type="button"
-          onClick={handleSiguienteSorteo}
-          disabled={jugando}
-          style={{
-            height: '58px',
-            padding: '0 22px',
-            backgroundColor: 'rgba(15, 23, 42, 0.92)',
-            border: '2px solid rgba(148, 163, 184, 0.45)',
-            borderRadius: '20px',
-            color: '#e2e8f0',
-            fontFamily: 'monospace',
-            fontWeight: 800,
-            fontSize: '14px',
-            textTransform: 'uppercase',
-            letterSpacing: '1px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            cursor: jugando ? 'not-allowed' : 'pointer',
-            opacity: jugando ? 0.5 : 1,
-            transition: 'all 0.15s'
-          }}
-          title="Limpia la lista visual de ganadores y reinicia el conteo de intentos para un nuevo premio"
-        >
-          <RotateCcw size={17} />
-          <span>Siguiente Sorteo</span>
-        </button>
-      </div>
-
-      {/* Firma discreta en la esquina inferior derecha */}
       <footer
         style={{
           position: 'fixed',
@@ -1566,8 +1706,8 @@ export default function GarraSorteo() {
           zIndex: 15
         }}
       >
-        Desarrollado por Mario Ortega Almaraz • Red Central 2026
+        
       </footer>
-    </main>
+    </main> 
   );
 }
