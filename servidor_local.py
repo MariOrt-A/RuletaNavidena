@@ -61,6 +61,7 @@ def init_db():
                 es_valido INTEGER DEFAULT 1,
                 ganador INTEGER DEFAULT 0,
                 descartado INTEGER DEFAULT 0,
+                premio TEXT DEFAULT '',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -73,18 +74,16 @@ def init_db():
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
-                # Dentro de init_db(), después de CREATE TABLE participantes:
-            try:
-                conn.execute("ALTER TABLE participantes ADD COLUMN premio TEXT DEFAULT '';")
-            except sqlite3.OperationalError:
-                pass  # La columna ya existe
-
             CREATE UNIQUE INDEX IF NOT EXISTS uq_part_emp
                 ON participantes(numero_empleado) WHERE es_valido = 1;
             CREATE UNIQUE INDEX IF NOT EXISTS uq_part_folio
                 ON participantes(folio_brazalete) WHERE es_valido = 1;
             """
         )
+        try:
+            conn.execute("ALTER TABLE participantes ADD COLUMN premio TEXT DEFAULT '';")
+        except sqlite3.OperationalError:
+            pass
     conn.close()
 
 
